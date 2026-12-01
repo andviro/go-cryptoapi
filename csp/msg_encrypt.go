@@ -3,7 +3,7 @@ package csp
 /*
 #include "common.h"
 
-extern CMSG_STREAM_INFO *mkStreamInfo(void *pvArg);
+extern CMSG_STREAM_INFO *mkStreamInfo(int64_t pvArg);
 
 static CMSG_ENVELOPED_ENCODE_INFO *mkEnvelopedInfo(HCRYPTPROV hCryptProv, int cRecipients, LPSTR encryptOID) {
     CRYPT_ALGORITHM_IDENTIFIER EncryptAlgorithm;
@@ -38,7 +38,7 @@ static void setRecipientInfo(CMSG_ENVELOPED_ENCODE_INFO *out, int nSigner, PCCER
 import "C"
 
 import (
-	"fmt"
+	"errors"
 	"io"
 	"unsafe"
 )
@@ -60,15 +60,11 @@ type EncryptOptions struct {
 // OpenToEncrypt creates new Msg in encrypt mode.
 func OpenToEncrypt(dest io.Writer, options EncryptOptions) (*Msg, error) {
 	if len(options.Receivers) == 0 {
-		return nil, fmt.Errorf("Receivers certificates list is empty")
-	}
-	ctx, err := AcquireCtx("", "", ProvGost2012_512, CryptVerifyContext)
-	if err != nil {
-		return nil, err
+		return nil, errors.New("receivers certificates list is empty")
 	}
 	res := new(Msg)
 	res.callbackID = registerCallback(res.onWrite)
-	si := C.mkStreamInfo(unsafe.Pointer(&res.callbackID))
+	si := C.mkStreamInfo(C.int64_t(res.callbackID))
 	defer C.free(unsafe.Pointer(si))
 
 	var encryptOID C.LPSTR
@@ -77,23 +73,22 @@ func OpenToEncrypt(dest io.Writer, options EncryptOptions) (*Msg, error) {
 	} else {
 		encryptOID = C.CString(string(EncryptOIDGost28147))
 	}
-	envelopedInfo := C.mkEnvelopedInfo(ctx.hProv, C.int(len(options.Receivers)), encryptOID)
+	envelopedInfo := C.mkEnvelopedInfo(0, C.int(len(options.Receivers)), encryptOID)
 	defer C.freeEnvelopedInfo(envelopedInfo)
 
 	for i, receiverCert := range options.Receivers {
 		C.setRecipientInfo(envelopedInfo, C.int(i), receiverCert.pCert)
 	}
 	res.w = dest
-	res.hMsg = C.CryptMsgOpenToEncode(
-		C.MY_ENC_TYPE,                 // encoding type
-		0,                             // flags
-		C.CMSG_ENVELOPED,              // message type
-		unsafe.Pointer(envelopedInfo), // pointer to structure
-		nil,                           // inner content OID
-		si,                            // stream information
-	)
-	if res.hMsg == nil {
-		return nil, getErr("Error opening message for encrypt")
-	}
-	return res, nil
+	return res, expectError(func() bool {
+		res.hMsg = C.CryptMsgOpenToEncode(
+			C.MY_ENC_TYPE,                     // encoding type
+			C.CMSG_CRYPT_RELEASE_CONTEXT_FLAG, // flags
+			C.CMSG_ENVELOPED,                  // message type
+			unsafe.Pointer(envelopedInfo),     // pointer to structure
+			nil,                               // inner content OID
+			si,                                // stream information
+		)
+		return res.hMsg != nil
+	}, "Error opening message for encrypt")
 }

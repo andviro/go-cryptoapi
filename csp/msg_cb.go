@@ -27,10 +27,17 @@ func registerCallback(cb cb) int64 {
 	return idx
 }
 
+// unregisterCallback removes Msg callback from global callback map
+func unregisterCallback(id int64) {
+	mu.Lock()
+	defer mu.Unlock()
+	delete(callbacks, id)
+}
+
 //export msgStreamCallback
 func msgStreamCallback(pvArg unsafe.Pointer, pbData *C.BYTE, cbData C.DWORD, fFinal bool) bool {
-	idx := (*int64)(pvArg)
+	idx := int64(uintptr(pvArg))
 	mu.RLock()
 	defer mu.RUnlock()
-	return callbacks[*idx](pbData, cbData, fFinal)
+	return callbacks[idx](pbData, cbData, fFinal)
 }
