@@ -297,6 +297,7 @@ func TestMsgEncrypt_Decrypt(t *testing.T) {
 		newDest := new(bytes.Buffer)
 		msg, err := OpenToDecrypt(newDest, store, 10000)
 		is.NotErr(err)
+		var gotInfo bool
 		for {
 			n, err := io.CopyN(msg, dest, 5000)
 			if n != 0 {
@@ -306,6 +307,11 @@ func TestMsgEncrypt_Decrypt(t *testing.T) {
 				break
 			} else if err != nil {
 				t.Fatal(err)
+			}
+			if !gotInfo && msg.InfoAvailable() {
+				id := msg.GetEnvelopeAlgorithmID()
+				t.Logf("encrypt algo ID %s", id)
+				gotInfo = true
 			}
 		}
 		is.NotErr(msg.Close())
