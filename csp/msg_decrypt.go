@@ -20,6 +20,7 @@ type Decryptor struct {
 	maxHeaderSize int
 	lastError     error
 	decrypting    bool
+	finalized     bool
 	store         CertStore
 }
 
@@ -89,6 +90,7 @@ func (msg *Decryptor) Write(buf []byte) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		msg.decrypting = true
 		return msg.proceed(i, len(buf), ctx)
 	}
 	return 0, errors.New("no recipients found")
@@ -135,9 +137,18 @@ func (msg *Decryptor) getRecipientCert(i int, store CertStore) (*Cert, error) {
 	return res, nil
 }
 
+func (msg *Decryptor) flush() error {
+	if msg.w != nil && !msg.finalized {
+		return expectError(func() bool {
+			return msg.update([]byte{0}, 0, true)
+		}, "Error flushing message")
+	}
+	return nil
+}
+
 // Close releases the internal message handle and removes the stream callback.
 func (msg *Decryptor) Close() error {
-	var res error
+	res := msg.flush()
 	if err := expectError(func() bool {
 		return msg.hMsg == nil || C.CryptMsgClose(msg.hMsg) != 0
 	}, "closing message"); err != nil {
@@ -158,6 +169,7 @@ func (msg *Decryptor) update(buf []byte, n int, lastCall bool) bool {
 	var lc C.BOOL
 	if lastCall {
 		lc = C.BOOL(1)
+		msg.finalized = lastCall
 	}
 	return C.CryptMsgUpdate(msg.hMsg, (*C.BYTE)(unsafe.Pointer(&buf[0])), C.DWORD(n), lc) != 0
 }

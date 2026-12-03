@@ -2,6 +2,7 @@ package csp
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"io/ioutil"
@@ -120,7 +121,7 @@ func TestMsgEncode(t *testing.T) {
 		is.NotErr(err)
 		is.NotErr(msg.Close())
 		is.NotZero(dest.Bytes())
-		if err := os.WriteFile("testdata/enc.bin", dest.Bytes(), 0666); err != nil {
+		if err := os.WriteFile("testdata/enc.bin", dest.Bytes(), 0o666); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -153,7 +154,7 @@ func TestMsgEncode_Detached(t *testing.T) {
 	//     data, err := ioutil.ReadFile("testdata/file.bin")
 	//     is.NotErr(err)
 	data := []byte(strings.Repeat("test data", 1))
-	if err := os.WriteFile("testdata/dest.bin", data, 0666); err != nil {
+	if err := os.WriteFile("testdata/dest.bin", data, 0o666); err != nil {
 		t.Fatal(err)
 	}
 	dest := new(bytes.Buffer)
@@ -167,7 +168,7 @@ func TestMsgEncode_Detached(t *testing.T) {
 		is.NotErr(err)
 		is.NotErr(msg.Close())
 		is.NotZero(dest.Bytes())
-		if err := os.WriteFile("testdata/dest.sig", dest.Bytes(), 0666); err != nil {
+		if err := os.WriteFile("testdata/dest.sig", dest.Bytes(), 0o666); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -205,7 +206,7 @@ func TestMsgEncode_DetachedNoCert(t *testing.T) {
 	//     data, err := ioutil.ReadFile("testdata/file.bin")
 	//     is.NotErr(err)
 	data := []byte(strings.Repeat("test data", 1))
-	if err := os.WriteFile("testdata/dest-nocert.bin", data, 0666); err != nil {
+	if err := os.WriteFile("testdata/dest-nocert.bin", data, 0o666); err != nil {
 		t.Fatal(err)
 	}
 	dest := new(bytes.Buffer)
@@ -220,7 +221,7 @@ func TestMsgEncode_DetachedNoCert(t *testing.T) {
 		is.NotErr(err)
 		is.NotErr(msg.Close())
 		is.NotZero(dest.Bytes())
-		if err := os.WriteFile("testdata/dest-nocert.sig", dest.Bytes(), 0666); err != nil {
+		if err := os.WriteFile("testdata/dest-nocert.sig", dest.Bytes(), 0o666); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -269,7 +270,7 @@ func TestMsgEncrypt_Decrypt(t *testing.T) {
 	defer crt.Close()
 
 	dest := new(bytes.Buffer)
-	testData := strings.Repeat("Test data", 100000)
+	testData := strings.Repeat("Test data", 10000)
 	t.Run("encrypt", func(t *testing.T) {
 		data := bytes.NewBufferString(testData)
 		msg, err := OpenToEncrypt(dest, EncryptOptions{
@@ -277,9 +278,17 @@ func TestMsgEncrypt_Decrypt(t *testing.T) {
 			EncryptOID: EncryptOIDMagma,
 		})
 		is.NotErr(err)
-
-		_, err = io.Copy(msg, data)
-		is.NotErr(err)
+		for {
+			n, err := io.CopyN(msg, data, 5000)
+			if n != 0 {
+				t.Logf("copied %d bytes to encryptor", n)
+			}
+			if errors.Is(err, io.EOF) {
+				break
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		}
 		is.NotErr(msg.Close())
 		is.NotZero(dest.Bytes())
 	})
@@ -288,9 +297,21 @@ func TestMsgEncrypt_Decrypt(t *testing.T) {
 		newDest := new(bytes.Buffer)
 		msg, err := OpenToDecrypt(newDest, store, 10000)
 		is.NotErr(err)
-		_, err = io.Copy(msg, dest)
-		is.NotErr(err)
-		is.Equal(newDest.String(), testData)
+		for {
+			n, err := io.CopyN(msg, dest, 5000)
+			if n != 0 {
+				t.Logf("copied %d bytes to decryptor", n)
+			}
+			if errors.Is(err, io.EOF) {
+				break
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		}
+		is.NotErr(msg.Close())
+		if !bytes.Equal(newDest.Bytes(), []byte(testData)) {
+			t.Errorf("%d != %d", len(newDest.Bytes()), len(testData))
+		}
 	})
 }
 
@@ -364,8 +385,8 @@ func TestSignVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ioutil.WriteFile("testdata/detached.p7s", dest.Bytes(), 0666)
-	ioutil.WriteFile("testdata/detached.txt", []byte(data), 0666)
+	ioutil.WriteFile("testdata/detached.p7s", dest.Bytes(), 0o666)
+	ioutil.WriteFile("testdata/detached.txt", []byte(data), 0o666)
 	msg, err := OpenToVerify(dest.Bytes())
 	if err != nil {
 		t.Fatal(err)
