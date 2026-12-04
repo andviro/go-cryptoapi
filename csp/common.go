@@ -22,6 +22,7 @@ import (
 )
 
 // ErrorCode corresponds to a C type DWORD
+// to simplify error comparing, it implements error interface
 type ErrorCode C.DWORD
 
 func (ec ErrorCode) String() string {
@@ -30,6 +31,10 @@ func (ec ErrorCode) String() string {
 	}
 	actualCode := C.DWORD(ec)
 	return fmt.Sprintf("%#010x", actualCode)
+}
+
+func (ec ErrorCode) Error() string {
+	return ec.String()
 }
 
 // Some C error codes translated to Go constants
@@ -45,12 +50,24 @@ const (
 	ErrStreamNotReady ErrorCode = C.CRYPT_E_STREAM_MSG_NOT_READY & (1<<32 - 1) // Returned until stream header is parsed
 	ErrCryptNotFound  ErrorCode = C.CRYPT_E_NOT_FOUND & (1<<32 - 1)
 	ErrMoreData       ErrorCode = C.ERROR_MORE_DATA & (1<<32 - 1)
+	ErrBadSignature   ErrorCode = C.NTE_BAD_SIGNATURE & (1<<32 - 1)
 )
 
 // Error provides error type
 type Error struct {
 	Code ErrorCode // Code indicates exact CryptoAPI error code
 	msg  string
+}
+
+// Is allows comparing Error with other Errors and ErrorCodes
+func (e Error) Is(err error) bool {
+	switch other := err.(type) {
+	case ErrorCode:
+		return other == e.Code
+	case Error:
+		return e.Code == other.Code
+	}
+	return false
 }
 
 func (e Error) Error() string {
@@ -75,6 +92,7 @@ func extractBlob(pb *C.DATA_BLOB) []byte {
 }
 
 func expectError(f func() bool, msg string) error {
+	// TODO: unify Error and ErrorCode types
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if !f() {

@@ -105,10 +105,7 @@ func TestSignHash(t *testing.T) {
 	}
 	hash.Reset()
 	fmt.Fprintf(hash, "%s", "wrong data")
-	var cryptErr Error
-	if err := hash.Verify(crt, sig); !errors.As(err, &cryptErr) {
-		t.Errorf("expected crypto Error, got %+v", err)
-	} else if cryptErr.Code != 0x80090006 {
-		t.Errorf("expected error 0x80090006, got %x", cryptErr.Code)
+	if err := hash.Verify(crt, sig); errors.Is(err, ErrBadSignature) {
+		t.Errorf("expected ErrBadSignature, got %+v", err)
 	}
 }

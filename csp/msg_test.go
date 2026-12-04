@@ -308,11 +308,17 @@ func TestMsgEncrypt_Decrypt(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if !gotInfo && msg.InfoAvailable() {
-				id := msg.GetEnvelopeAlgorithmID()
-				t.Logf("encrypt algo ID %s", id)
-				gotInfo = true
+			if gotInfo {
+				continue
 			}
+			id, err := msg.GetEnvelopeAlgorithmID()
+			if errors.Is(err, ErrStreamNotReady) {
+				continue
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("encrypt algo ID %s", id)
+			gotInfo = true
 		}
 		is.NotErr(msg.Close())
 		if !bytes.Equal(newDest.Bytes(), []byte(testData)) {

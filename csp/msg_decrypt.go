@@ -14,15 +14,16 @@ import (
 )
 
 type Decryptor struct {
-	hMsg          C.HCRYPTMSG
-	w             io.Writer
-	callbackID    int64
-	maxHeaderSize int
-	lastError     error
-	decrypting    bool
-	finalized     bool
-	store         CertStore
-	envelopeAlgo  string
+	hMsg           C.HCRYPTMSG
+	w              io.Writer
+	callbackID     int64
+	maxHeaderSize  int
+	lastError      error
+	decrypting     bool
+	finalized      bool
+	store          CertStore
+	envelopeAlgo   string
+	headerConsumed int
 }
 
 // OpenToDecrypt creates new Msg in decrypt mode. Maximum header size, if
@@ -55,33 +56,22 @@ func OpenToDecrypt(dest io.Writer, store CertStore, maxHeaderSize int) (msg *Dec
 
 // Write encodes provided bytes into message output data stream
 func (msg *Decryptor) Write(buf []byte) (int, error) {
-	if err := expectError(func() bool {
+	err := expectError(func() bool {
 		return msg.update(buf, len(buf), msg.lastError != nil)
-	}, "updating message body while writing"); err != nil {
+	}, "updating message body while writing")
+	if err != nil {
 		return 0, err
 	}
 	if msg.decrypting {
 		return len(buf), msg.lastError
 	}
-	var cbData C.DWORD
-	err := expectError(func() bool {
-		return C.CryptMsgGetParam(msg.hMsg, C.CMSG_ENVELOPE_ALGORITHM_PARAM, 0, nil, &cbData) != 0
-	}, "acquiring message envelope algorithm struct size")
-	if internalError, ok := errors.AsType[Error](err); ok {
-		if internalError.Code == ErrStreamNotReady {
-			return len(buf), msg.lastError
-		}
+	msg.envelopeAlgo, err = msg.GetEnvelopeAlgorithmID()
+	if errors.Is(err, ErrStreamNotReady) {
+		return len(buf), msg.lastError
+	} else if err != nil {
 		return 0, err
 	}
-	envelopeAlgo := C.malloc(C.size_t(cbData))
-	defer C.free(envelopeAlgo)
-	if err := expectError(func() bool {
-		return C.CryptMsgGetParam(msg.hMsg, C.CMSG_ENVELOPE_ALGORITHM_PARAM, 0, envelopeAlgo, &cbData) != 0
-	}, "acquiring message envelope algorithm"); err != nil {
-		return 0, err
-	}
-	msg.envelopeAlgo = C.GoString((*C.CRYPT_ALGORITHM_IDENTIFIER)(envelopeAlgo).pszObjId)
-	cbData = C.DWORD(C.sizeof_DWORD)
+	cbData := C.DWORD(C.sizeof_DWORD)
 	var numRecipients C.DWORD
 	if err := expectError(func() bool {
 		return C.CryptMsgGetParam(msg.hMsg, C.CMSG_RECIPIENT_COUNT_PARAM, 0, unsafe.Pointer(&numRecipients), &cbData) != 0
@@ -138,7 +128,7 @@ func (msg *Decryptor) getRecipientCert(i int, store CertStore) (*Cert, error) {
 		res.pCert = C.CertGetSubjectCertificateFromStore(store.hStore, C.MY_ENC_TYPE, C.PCERT_INFO(recipientInfo))
 		return res.pCert != nil
 	}, "getting %d-th recipient certificate from store", i)
-	if internalError, ok := errors.AsType[Error](err); ok && internalError.Code == ErrCryptNotFound {
+	if errors.Is(err, ErrCryptNotFound) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
@@ -183,10 +173,19 @@ func (msg *Decryptor) update(buf []byte, n int, lastCall bool) bool {
 	return C.CryptMsgUpdate(msg.hMsg, (*C.BYTE)(unsafe.Pointer(&buf[0])), C.DWORD(n), lc) != 0
 }
 
-func (msg *Decryptor) InfoAvailable() bool {
-	return msg.decrypting
-}
-
-func (msg *Decryptor) GetEnvelopeAlgorithmID() string {
-	return msg.envelopeAlgo
+func (msg *Decryptor) GetEnvelopeAlgorithmID() (string, error) {
+	var cbData C.DWORD
+	if err := expectError(func() bool {
+		return C.CryptMsgGetParam(msg.hMsg, C.CMSG_ENVELOPE_ALGORITHM_PARAM, 0, nil, &cbData) != 0
+	}, "acquiring message envelope algorithm struct size"); err != nil {
+		return "", err
+	}
+	envelopeAlgo := C.malloc(C.size_t(cbData))
+	defer C.free(envelopeAlgo)
+	if err := expectError(func() bool {
+		return C.CryptMsgGetParam(msg.hMsg, C.CMSG_ENVELOPE_ALGORITHM_PARAM, 0, envelopeAlgo, &cbData) != 0
+	}, "acquiring message envelope algorithm"); err != nil {
+		return "", err
+	}
+	return C.GoString((*C.CRYPT_ALGORITHM_IDENTIFIER)(envelopeAlgo).pszObjId), nil
 }
