@@ -299,7 +299,7 @@ func TestMsgEncrypt_Decrypt(t *testing.T) {
 		is.NotErr(err)
 		var gotInfo bool
 		for {
-			n, err := io.CopyN(msg, dest, 5000)
+			n, err := io.CopyN(msg, dest, 7000)
 			if n != 0 {
 				t.Logf("copied %d bytes to decryptor", n)
 			}

@@ -9,6 +9,7 @@ import "C"
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"unsafe"
 )
@@ -67,6 +68,9 @@ func (msg *Decryptor) Write(buf []byte) (int, error) {
 	}
 	msg.envelopeAlgo, err = msg.GetEnvelopeAlgorithmID()
 	if errors.Is(err, ErrStreamNotReady) {
+		if msg.headerConsumed += len(buf); msg.headerConsumed > msg.maxHeaderSize {
+			return 0, fmt.Errorf("cryptographic message header not found after %d bytes consumed", msg.headerConsumed)
+		}
 		return len(buf), msg.lastError
 	} else if err != nil {
 		return 0, err
