@@ -193,3 +193,20 @@ func (msg *Decryptor) GetEnvelopeAlgorithmID() (string, error) {
 	}
 	return C.GoString((*C.CRYPT_ALGORITHM_IDENTIFIER)(envelopeAlgo).pszObjId), nil
 }
+
+func (msg *Decryptor) GetInnerContentType() (string, error) {
+	var cbData C.DWORD
+	if err := expectError(func() bool {
+		return C.CryptMsgGetParam(msg.hMsg, C.CMSG_INNER_CONTENT_TYPE_PARAM, 0, nil, &cbData) != 0
+	}, "acquiring message content type string size"); err != nil {
+		return "", err
+	}
+	envelopeAlgo := C.malloc(C.size_t(cbData))
+	defer C.free(envelopeAlgo)
+	if err := expectError(func() bool {
+		return C.CryptMsgGetParam(msg.hMsg, C.CMSG_INNER_CONTENT_TYPE_PARAM, 0, envelopeAlgo, &cbData) != 0
+	}, "acquiring message envelope algorithm"); err != nil {
+		return "", err
+	}
+	return C.GoString((*C.char)(envelopeAlgo)), nil
+}

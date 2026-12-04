@@ -318,6 +318,11 @@ func TestMsgEncrypt_Decrypt(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Logf("encrypt algo ID %s", id)
+			ct, err := msg.GetInnerContentType()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("content-type %s", ct)
 			gotInfo = true
 		}
 		is.NotErr(msg.Close())
